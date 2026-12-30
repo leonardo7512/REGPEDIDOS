@@ -411,6 +411,7 @@
                     <label>Resolución <small>(puedes elegir más de una)</small></label>
                     <div class="dev-chips" id="devChipsResolucion"></div>
                     <div class="dev-ayuda" id="devAyudaResolucion"></div>
+                    <div class="dev-alerta" id="devAvisoCaso" hidden></div>
                 </div>
                 <div class="form-group">
                     <label for="devAsociadoPor" class="req">Asociado por</label>
@@ -1446,6 +1447,7 @@ function resetForm() {
         function alCambiarCanal(canal) {
             const esNV = canal === 'Nota de venta';
             $('devBloqueVendedor').hidden = !esNV;
+            avisoCaso();
             if (!esNV) st.aso.vendedor = null;
             $('devLblDocumento').textContent = !canal ? 'N° documento'
                 : esNV ? 'N° Nota de venta'
@@ -1460,6 +1462,18 @@ function resetForm() {
             st.aso.vendedor = nombre || null;
             if (nombre && !st.aso.vendedores.includes(nombre)) st.aso.vendedores = st.aso.vendedores.slice(0, -1).concat([nombre, 'Otro']);
             dibujarChips('devChipsVendedor', st.aso.vendedores, st.aso, 'vendedor', alCambiarVendedor);
+        }
+
+        // Recuerda crear el caso cuando queda algo por resolver. No obliga ni detiene el guardado.
+        function avisoCaso() {
+            const a = st.aso, r = a.resoluciones, por = [];
+            if (a.motivo === 'Producto equivocado') por.push('se envió un producto equivocado');
+            if (['Llegó dañado', 'Falla / defecto'].includes(a.motivo) || (a.item && ['DAÑADO', 'PARCIAL', 'REVISIÓN TÉCNICA'].includes(a.item.estado))) por.push('hay un daño o una falla');
+            if (r.includes('CAMBIO DE PRODUCTO')) por.push('hay que enviar otro producto');
+            // En los marketplaces el dinero lo devuelve la plataforma.
+            if (r.includes('NOTA DE CRÉDITO') && ['Nota de venta', 'Web / Shopify', 'Otro'].includes(a.canal)) por.push('puede haber que devolver dinero');
+            $('devAvisoCaso').hidden = !por.length;
+            $('devAvisoCaso').textContent = '🧾 Esta devolución necesita un caso: ' + por.join(', ') + '. Primero guarda la asociación y después toca «Crear o abrir caso».';
         }
 
         // Chips de varias opciones: "Por definir" y "No aplica" van solas; las demás se combinan.
@@ -1496,6 +1510,7 @@ function resetForm() {
             else if (lista[0] === 'NO APLICA') ayuda = 'No requiere documento: queda cerrada al guardar.';
             else if (docs.length) ayuda = `Pasa a administración (fase 3): en la hoja se escribe el N° ${docs.join(' y el N° ')}${docs.length > 1 ? ' (separados por coma)' : ''}.`;
             else ayuda = 'Queda cerrada al guardar.';
+            avisoCaso();
             const numero = st.aso.item && st.aso.item.numeroResolucion;
             $('devAyudaResolucion').textContent = ayuda + (numero && docs.length ? ` Administración ya puso: ${numero}.` : '') +
                 (lista.length > 1 ? ' Puedes elegir más de una.' : '');
@@ -1503,7 +1518,7 @@ function resetForm() {
 
         function dibujarAsociacion() {
             dibujarChips('devChipsCanal', st.aso.canales || CANALES, st.aso, 'canal', alCambiarCanalChip);
-            dibujarChips('devChipsMotivo', MOTIVOS, st.aso, 'motivo', null, true);
+            dibujarChips('devChipsMotivo', MOTIVOS, st.aso, 'motivo', avisoCaso, true);
             dibujarChips('devChipsDestino', DESTINOS, st.aso, 'destino', null, true);
             dibujarChipsResolucion();
             alCambiarCanal(st.aso.canal);
