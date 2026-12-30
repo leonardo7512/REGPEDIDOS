@@ -1173,6 +1173,44 @@ function resetForm() {
             return r;
         }
 
+        // Producto y cantidad que escribió bodega, solo si la nota trae un código FC.
+        function productoDeNota(nota) {
+            const t = String(nota || '').split(' · ').filter(p => !/^(Venta|Envía|Etiqueta): /.test(p)).join(' · ').trim();
+            const codigos = t.match(/fc\s*\d{4,}/gi) || [], n = t.match(/(\d+)\s*(?:unidad|un\b|items?\b|pcs?\b)/i);
+            return codigos.length ? { producto: t, cantidad: codigos.length === 1 && n ? Number(n[1]) : 0 } : {};
+        }
+
+        // Busca una nota de venta en el registro de pedidos. Si no se puede, se completa a mano.
+        const CASOS_URL = 'https://script.google.com/macros/s/AKfycbwbHJmqP7NPcCvsSyppkjKrDirvfAHJiKIJK_hOYKWX-mD7tDxP5MwkRFakR0y57a_fqg/exec';
+        async function buscarNV(numero) {
+            try {
+                const r = await (await fetch(CASOS_URL + '?n=' + numero + '&canal=' + encodeURIComponent('Nota de venta'))).json();
+                return (r.casos || []).find(c => c.canal === 'Nota de venta' && c.exacto && c.numero === numero) || null;
+            } catch (e) { return null; }
+        }
+
+        // Cuando la caja la trae el cliente, la etiqueta suele ser la nota de venta. La de un transportista no.
+        async function ventaDeEtiqueta(x) {
+            const n = (String(x.etiqueta || '').trim().match(/^(N?V)?(\d{5})$/i) || []);
+            if (!n[2] || (!n[1] && /mercado|blue|chilexpress|starken|rel[aá]mpago|falabella|walmart|ripley|paris/i.test(x.transportista || ''))) return;
+            const v = await buscarNV(n[2]), a = st.aso;
+            if (!v || a.item !== x || a.canal || $('devDocumento').value.trim()) return; // no pisa lo que ya escribió la persona
+            a.canal = 'Nota de venta';
+            alElegirVendedor(v.vend);
+            $('devDocumento').value = v.numero;
+            dibujarChips('devChipsCanal', a.canales, a, 'canal', alCambiarCanalChip);
+            alCambiarCanal(a.canal);
+            revisarDocumento();
+            toast('Nota de venta ' + v.numero + ' tomada de la etiqueta. Confirma que sea la correcta.');
+        }
+
+        function alElegirVendedor(v) {
+            const a = st.aso;
+            if (!v) return;
+            a.vendedor = v;
+            if (!a.vendedores.includes(v)) a.vendedores = a.vendedores.slice(0, -1).concat([v, 'Otro']);
+        }
+
         function dibujarVenta() {
             dibujarChips('recChipsVenta', VENTAS_RECEPCION, st.rec, 'venta', null, true);
         }
@@ -1404,8 +1442,9 @@ function resetForm() {
             if (bp) bp.onclick = () => guardarPdf(x.id, bp);
             $('devDocumento').value = x.documento || sug.documento || '';
             $('devCliente').value = x.cliente || sug.cliente || '';
-            $('devProducto').value = x.producto || dato('prod');
-            $('devCantidad').value = x.cantidad || 1;
+            const deBodega = x.canal || x.documento ? {} : productoDeNota(dato('prod') || x.notaBodega);
+            $('devProducto').value = x.producto || dato('prod') || deBodega.producto || '';
+            $('devCantidad').value = deBodega.cantidad || x.cantidad || 1;
             $('devNota').value = x.descripcion || '';
             $('devResultadoRevision').value = x.resultadoRevision || '';
             $('devBloqueRevision').hidden = !x.revision;
@@ -1419,6 +1458,7 @@ function resetForm() {
             $('tituloPagina').textContent = x.gestion === 'POR ASOCIAR' ? 'Asociar devolución' : 'Revisar devolución';
             window.scrollTo({ top: 0 });
             if ($('devDocumento').value) revisarDocumento();
+            else if (!a.canal) ventaDeEtiqueta(x);
             if (sug.documento) toast(dato('canal') ? 'Datos traídos del caso. Revísalos antes de guardar.' : 'Sugerido desde la nota de bodega. Revísalo antes de guardar.');
         }
 
@@ -1534,6 +1574,12 @@ function resetForm() {
             const aviso = $('devAvisoDocumento');
             if (!doc || doc === ultimoDocConsultado || !st.aso.item) return;
             ultimoDocConsultado = doc;
+            const item = st.aso.item;
+            if (st.aso.canal === 'Nota de venta' && !st.aso.vendedor && /^\d{5}$/.test(doc)) buscarNV(doc).then(v => {
+                if (!v || st.aso.item !== item || st.aso.canal !== 'Nota de venta' || st.aso.vendedor || $('devDocumento').value.trim() !== doc) return;
+                alElegirVendedor(v.vend);
+                alCambiarCanal(st.aso.canal);
+            });
             try {
                 const previas = await llamar('buscarDocumento', { documento: doc, excluirId: st.aso.item.id });
                 if ($('devDocumento').value.trim() !== doc) return;
