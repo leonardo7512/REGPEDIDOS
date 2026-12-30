@@ -1142,7 +1142,7 @@ function resetForm() {
         // Lo que se sepa va primero: "Venta: Nota de venta 34400 · Envía: Ana Soto · Etiqueta: 990062001 · nota".
         // La etiqueta va completa solo si es más larga que los dígitos que guarda su columna.
         function notaConInfo(canal, numero, envia, etiqueta, nota) {
-            const limpio = v => v.replace(/[·\n]+/g, ' ').trim(), n = limpio(numero), e = limpio(etiqueta);
+            const limpio = v => v.replace(/[·\s]+/g, ' ').trim(), n = limpio(numero), e = limpio(etiqueta);
             return [
                 canal || n ? `Venta: ${[canal, n || '(sin número)'].filter(Boolean).join(' ')}` : '',
                 limpio(envia) ? `Envía: ${limpio(envia)}` : '',
