@@ -95,6 +95,7 @@
         .dev-lista-item:last-child { border-bottom: none; }
         .dev-lista-item .l1 { font-weight: 600; }
         .dev-lista-item .l2 { font-size: 0.85em; color: var(--gray); }
+        .dev-caso { display: block; text-align: center; text-decoration: none; margin-top: 12px; }
         .dev-extra { border-top: 1px solid #dee2e6; padding-top: 16px; }
         .dev-etiqueta { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; margin-left: 4px; }
         .dev-etiqueta.pend { background: #fff3cd; color: #856404; }
@@ -322,6 +323,7 @@
                 <button type="button" class="clear-btn dev-btn-mini" id="devRecargar">↻ Actualizar</button>
             </div>
             <div class="dev-ayuda">Recepciones de bodega que aún no tienen venta asociada. Toca una para completarla.</div>
+            <div class="dev-chips" id="devFiltro" style="margin:10px 0"></div>
             <div id="listaPorAsociar"><div class="dev-lista-item l2">Cargando…</div></div>
 
             <div class="dev-lista-titulo">
@@ -435,6 +437,7 @@
             <button type="button" id="botonGuardarPdf" class="btn dev-btn-sec">📄 Guardar PDF</button>
         </div>
         <button type="button" id="botonCopiarDetalle" class="btn dev-btn-sec">📋 Copiar con detalle (para enviar a bodega)</button>
+        <a id="modalCaso" class="btn dev-btn-sec dev-caso" target="_blank" rel="noopener">🧾 Crear o abrir caso</a>
         <button type="button" id="botonCerrarModal" class="btn dev-btn-listo">Listo</button>
     </div>
 </div>
@@ -1284,6 +1287,15 @@ function resetForm() {
                 </${fija ? 'div' : 'button'}>`;
         }
 
+        // Retail: lo dice la venta anotada o cómo llegó. Lo demás es nota de venta o no se sabe.
+        function esRetail(x) {
+            const v = ventaDeNota(x.notaBodega);
+            if (v.canal) return v.canal !== 'Nota de venta';
+            return /mercado|full|shopify|web|falabella|walmart|l[ií]der|ripley|paris/i.test(x.transportista || '');
+        }
+        const FILTROS = ['Todas', 'Retail', 'Nota de venta o sin identificar'];
+        const filtro = { v: FILTROS[0] };
+
         function pintarCuenta(id, n) {
             const el = $(id);
             el.textContent = n;
@@ -1298,10 +1310,12 @@ function resetForm() {
             };
             const pintar = r => {
                 st.pendientes = r.abiertas;
+                dibujarChips('devFiltro', FILTROS, filtro, 'v', () => pintar(r));
                 Object.keys(listas).forEach(g => {
                     const [lista, cuenta, vacio] = listas[g];
-                    const items = r.abiertas.filter(x => x.gestion === g);
+                    let items = r.abiertas.filter(x => x.gestion === g);
                     pintarCuenta(cuenta, items.length);
+                    if (g === 'POR ASOCIAR' && filtro.v !== FILTROS[0]) items = items.filter(x => esRetail(x) === (filtro.v === FILTROS[1]));
                     $(lista).innerHTML = items.length ? items.map(tarjeta).join('') : `<div class="dev-vacio">${vacio}</div>`;
                 });
                 $('listaCerradas').innerHTML = r.cerradas.length ? r.cerradas.map(tarjeta).join('') : '<div class="dev-vacio">Aún no hay devoluciones cerradas.</div>';
@@ -1317,12 +1331,25 @@ function resetForm() {
                 const r = await llamar('listarPendientes');
                 guardarLocal('dev_bandeja', JSON.stringify(r));
                 pintar(r);
+                abrirEnlazada();
             } catch (e) {
                 if (st.pendientes.length) { toast('No se pudo actualizar la bandeja: ' + e.message, true); return; }
                 $('listaPorAsociar').innerHTML = `<div class="dev-vacio">No se pudo cargar la bandeja: ${escapar(e.message)}</div>`;
                 ['listaPorDefinir', 'listaAdmin', 'listaCerradas'].forEach(id => { $(id).innerHTML = ''; });
             }
         }
+
+        // Enlace del correo (#asociar=DEV-...): abre esa devolución apenas carga la bandeja.
+        let enlazada = '';
+        function abrirEnlazada() {
+            if (!enlazada) return;
+            const id = enlazada;
+            enlazada = '';
+            if (st.pendientes.some(p => p.id === id)) abrirPanel(id);
+            else toast(`${id} ya está cerrada o no existe`, true);
+        }
+
+        const enlaceCaso = id => 'https://leonardo7512.github.io/FORMULARIOS/casos/#dev=' + encodeURIComponent(id);
 
         function fichaBodega(x) {
             const fotos = (x.fotos || []).map((f, i) => {
@@ -1346,7 +1373,8 @@ function resetForm() {
                     <li><b>Recibido por:</b> ${escapar(x.recibidoPor || '—')}</li>
                 </ul>
                 ${fotos ? `<div class="fotos">${fotos}</div>` : ''}
-                ${x.carpetaUrl ? `<div class="dev-ayuda"><a href="${escapar(x.carpetaUrl)}" target="_blank" rel="noopener">Abrir carpeta de fotos</a></div>` : ''}`;
+                ${x.carpetaUrl ? `<div class="dev-ayuda"><a href="${escapar(x.carpetaUrl)}" target="_blank" rel="noopener">Abrir carpeta de fotos</a></div>` : ''}
+                <a class="btn dev-btn-sec dev-caso" href="${enlaceCaso(x.id)}" target="_blank" rel="noopener">🧾 Crear o abrir caso</a>`;
         }
 
         function abrirPanel(id) {
@@ -1662,6 +1690,7 @@ function resetForm() {
                     revision: datos.resultadoRevision ? 'REALIZADA' : item.revision
                 })
             };
+            $('modalCaso').href = enlaceCaso(item.id);
             $('modalCodigoTexto').textContent = codigo;
             $('modalCodigoDetalle').innerHTML = lineas.slice(1).map(escapar).join('<br>') + `<br><b>Estado:</b> ${escapar(gestion)}`;
             $('modalCodigoCopiado').textContent = '';
@@ -1709,7 +1738,9 @@ function resetForm() {
         function modoDelEnlace() {
             const h = location.hash;
             if (h === '#recepcion' || h === '#registrar-recepcion') return 'recepcion';
-            if (h === '#devolucion') return soloBodega ? 'recepcion' : 'devolucion';
+            const m = h.match(/^#asociar=(DEV-[\w-]+)$/i);
+            if (m) enlazada = m[1];
+            if (h === '#devolucion' || m) return soloBodega ? 'recepcion' : 'devolucion';
             return 'pedido';
         }
         window.addEventListener('hashchange', () => cambiarModo(modoDelEnlace()));
@@ -1727,7 +1758,8 @@ function resetForm() {
         actualizarBotonRec();
         dibujarAsociacion();
 
-        if (modoDelEnlace() !== 'pedido') cambiarModo(modoDelEnlace());
+        const modoInicial = modoDelEnlace();
+        if (modoInicial !== 'pedido') cambiarModo(modoInicial);
         else if (soloBodega) cambiarModo('pedido'); // #bodega: deja el enlace marcado como de bodega
         procesarColaRec();
     })();
