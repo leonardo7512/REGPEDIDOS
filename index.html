@@ -262,13 +262,22 @@
                     <button type="button" id="recMas">+</button>
                 </div>
             </div>
+            <div class="form-group full">
+                <label class="req">¿De qué venta es?</label>
+                <div class="dev-chips" id="recChipsVenta"></div>
+            </div>
+            <div class="form-group full">
+                <label for="recVenta" id="recLblVenta" class="req">N° de la venta</label>
+                <input type="text" id="recVenta" autocomplete="off" placeholder="Número completo: guía, etiqueta o papel de la caja">
+                <div class="dev-chips" id="recChipsSinNumero" style="margin-top:8px"></div>
+            </div>
             <div class="form-group">
                 <label for="recEtiqueta">N° de etiqueta <small>(opcional)</small></label>
                 <input type="text" id="recEtiqueta" autocomplete="off" placeholder="Número completo de la etiqueta">
                 <div class="dev-ayuda" id="recEtiquetaVista">Se guardan los 6 últimos dígitos. Si son varias, sepáralas con coma.</div>
             </div>
             <div class="form-group full">
-                <label>Transportista / cómo llegó <small>(opcional)</small></label>
+                <label class="req">Transportista / cómo llegó</label>
                 <div class="dev-chips" id="recChipsTransportista"></div>
             </div>
             <div class="form-group full">
@@ -277,7 +286,7 @@
                 <div class="dev-alerta" id="recAvisoRevision" hidden>⚠️ Se enviará como alerta: el producto necesita servicio técnico o revisión. Quedará marcado en rojo en la hoja hasta que alguien escriba el resultado.</div>
             </div>
             <div class="form-group full">
-                <label for="recNota">Nota <small>(opcional)</small></label>
+                <label for="recNota" id="recLblNota">Nota <small>(opcional)</small></label>
                 <textarea id="recNota" placeholder="Ej: caja abierta, falta 1 unidad, viene sin etiqueta"></textarea>
             </div>
             <div class="form-group">
@@ -660,6 +669,9 @@ function resetForm() {
         const DEVOLUCIONES_URL = 'https://script.google.com/macros/s/AKfycbx4lTOG1I_r8glp1GYvysj37NuRy0m_7rDNrmIeRX2MAEW01tRvqo4hw9nioextNWgg0w/exec';
 
         const CANALES = ['Nota de venta', 'Mercado Libre', 'Mercado Libre FULL', 'Falabella', 'Ripley', 'Líder', 'Paris', 'Web / Shopify', 'Consumo', 'Otro'];
+        // Lo que pregunta bodega; se guarda al inicio de "Nota bodega" para poder asociar.
+        const VENTAS_RECEPCION = CANALES.filter(c => c !== 'Consumo');
+        const SIN_NUMERO = 'No trae número';
         const VENDEDORES = ['AF', 'YR', 'LC', 'JG', 'BF', 'LR', 'ADM', 'Otro'];
         const TRANSPORTISTAS = ['Bluexpress', 'Starken', 'Varmontt', 'Pullman', 'Chilexpress', 'Mercado Libre', 'Mercado Libre FULL', 'Shopify', 'Cliente en persona', 'Otro'];
         const ESTADOS_RECEPCION = [
@@ -697,7 +709,7 @@ function resetForm() {
 
         const st = {
             modo: 'pedido',
-            rec: { id: nuevoId(), transportista: null, estado: null, guardando: false, transportistas: TRANSPORTISTAS.slice() },
+            rec: { id: nuevoId(), venta: null, sinNumero: null, transportista: null, estado: null, guardando: false, transportistas: TRANSPORTISTAS.slice() },
             aso: { item: null, canal: null, vendedor: null, motivo: null, destino: null, resoluciones: ['POR DEFINIR'], guardando: false, vendedores: VENDEDORES.slice() },
             pendientes: []
         };
@@ -1008,7 +1020,14 @@ function resetForm() {
             if (fotosRec.total() === 0) return 'Agrega al menos una foto (embalaje y producto)';
             if (fotosRec.errores()) return 'Una foto no se pudo subir: tócala para reintentar o quítala';
             if (!(Number($('recBultos').value) >= 1)) return 'Indica la cantidad de bultos';
+            const venta = $('recVenta').value.trim();
+            if (!st.rec.sinNumero) {
+                if (!st.rec.venta) return 'Indica de qué venta es, o toca "No trae número"';
+                if (!/\d/.test(venta)) return 'Escribe el número de la venta, o toca "No trae número"';
+            }
+            if (!st.rec.transportista) return 'Indica el transportista o cómo llegó';
             if (!st.rec.estado) return 'Indica cómo viene el producto';
+            if (st.rec.sinNumero && !$('recNota').value.trim()) return 'Como no trae número, escribe en la nota qué productos llegaron y cuántos';
             if (!$('recRecibidoPor').value.trim()) return 'Escribe quién recibe';
             return null;
         }
@@ -1107,7 +1126,7 @@ function resetForm() {
                     transportista: st.rec.transportista || '',
                     etiquetas: $('recEtiqueta').value,
                     estado: st.rec.estado,
-                    nota: $('recNota').value.trim(),
+                    nota: notaConVenta(st.rec, $('recVenta').value, $('recNota').value),
                     recibidoPor
                 },
                 fotos: fotosRec.soltar(),
@@ -1120,7 +1139,43 @@ function resetForm() {
             procesarColaRec();
         }
 
+        // "Nota de venta 34400 · 4 unidades fc11606" o "Mercado Libre (no trae número) · ..."
+        function notaConVenta(rec, numero, nota) {
+            const venta = rec.sinNumero ? `${rec.venta || ''} (no trae número)`.trim() : `${rec.venta} ${numero.trim()}`;
+            return `Venta: ${venta}${nota.trim() ? ' · ' + nota.trim() : ''}`;
+        }
+
+        // Lee la venta que anotó bodega para sugerirla al asociar. También entiende "NV34400" y "A12240".
+        function ventaDeNota(nota) {
+            const t = String(nota || ''), linea = (t.match(/^Venta: ([^·]*)/) || [])[1];
+            const r = { canal: '', documento: '', vendedor: '' };
+            if (linea) {
+                const canal = CANALES.slice().sort((a, b) => b.length - a.length).find(c => linea.startsWith(c + ' '));
+                r.canal = canal && canal !== 'Otro' ? canal : '';
+                if (!/no trae número/.test(linea)) r.documento = linea.slice(canal ? canal.length : 0).trim();
+            }
+            if (!r.documento) {
+                const nv = t.match(/\b(?:N\.?V\.?|nota de venta)\s*(?:N°|#)?\s*(\d{5})\b/i), web = t.match(/\bA\d{5}\b/);
+                if (nv) { r.canal = 'Nota de venta'; r.documento = nv[1]; }
+                else if (web) { r.canal = 'Web / Shopify'; r.documento = web[0]; }
+            }
+            if (r.canal === 'Nota de venta') r.vendedor = VENDEDORES.find(v => v !== 'Otro' && new RegExp('\\b' + v + '\\b').test(t)) || '';
+            return r;
+        }
+
+        function dibujarVenta() {
+            dibujarChips('recChipsVenta', VENTAS_RECEPCION, st.rec, 'venta', null, true);
+            dibujarChips('recChipsSinNumero', [{ v: SIN_NUMERO, t: '🚫 ' + SIN_NUMERO, c: 'naranja' }], st.rec, 'sinNumero', dibujarVenta, true);
+            const sin = !!st.rec.sinNumero;
+            if (sin) $('recVenta').value = '';
+            $('recVenta').disabled = sin;
+            $('recLblVenta').classList.toggle('req', !sin);
+            $('recLblNota').classList.toggle('req', sin);
+            $('recLblNota').innerHTML = sin ? 'Qué productos llegaron y cuántos' : 'Nota <small>(opcional)</small>';
+        }
+
         function dibujarRecepcion() {
+            dibujarVenta();
             dibujarChips('recChipsTransportista', st.rec.transportistas, st.rec, 'transportista', v => {
                 if (v !== 'Otro') return;
                 const nombre = (prompt('¿Qué transportista?') || '').trim();
@@ -1140,7 +1195,8 @@ function resetForm() {
 
         function reiniciarRecepcion() {
             st.rec.id = nuevoId();
-            st.rec.transportista = st.rec.estado = null;
+            st.rec.transportista = st.rec.estado = st.rec.venta = st.rec.sinNumero = null;
+            $('recVenta').value = '';
             $('recBultos').value = 1;
             $('recEtiqueta').value = '';
             $('recNota').value = '';
@@ -1299,8 +1355,10 @@ function resetForm() {
             if (!x) return;
             const a = st.aso;
             a.item = x;
-            a.canal = x.canal || null;
-            a.vendedor = x.vendedor || null;
+            // Sin asociar todavía: parte con lo que anotó bodega. Se puede cambiar antes de guardar.
+            const sug = x.canal || x.documento ? {} : ventaDeNota(x.notaBodega);
+            a.canal = x.canal || sug.canal || null;
+            a.vendedor = x.vendedor || sug.vendedor || null;
             a.motivo = x.motivo || null;
             a.destino = x.destino || null;
             a.resoluciones = listaDeResoluciones(x.resoluciones || x.resolucion);
@@ -1314,7 +1372,7 @@ function resetForm() {
             if (bi) bi.onclick = () => imprimirEnTelefono(x);
             const bp = $('fichaBodega').querySelector('[data-guardar-pdf]');
             if (bp) bp.onclick = () => guardarPdf(x.id, bp);
-            $('devDocumento').value = x.documento || '';
+            $('devDocumento').value = x.documento || sug.documento || '';
             $('devCliente').value = x.cliente || '';
             $('devProducto').value = x.producto || '';
             $('devCantidad').value = x.cantidad || 1;
@@ -1330,7 +1388,8 @@ function resetForm() {
             $('panelAsociar').hidden = false;
             $('tituloPagina').textContent = x.gestion === 'POR ASOCIAR' ? 'Asociar devolución' : 'Revisar devolución';
             window.scrollTo({ top: 0 });
-            if (x.documento) revisarDocumento();
+            if ($('devDocumento').value) revisarDocumento();
+            if (sug.documento) toast('Sugerido desde la nota de bodega. Revísalo antes de guardar.');
         }
 
         function cerrarPanel() {
