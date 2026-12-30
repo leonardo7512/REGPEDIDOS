@@ -95,6 +95,7 @@
         .dev-lista-item:last-child { border-bottom: none; }
         .dev-lista-item .l1 { font-weight: 600; }
         .dev-lista-item .l2 { font-size: 0.85em; color: var(--gray); }
+        .dev-extra { border-top: 1px solid #dee2e6; padding-top: 16px; }
         .dev-etiqueta { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; margin-left: 4px; }
         .dev-etiqueta.pend { background: #fff3cd; color: #856404; }
         .dev-etiqueta.cerr { background: #d4edda; color: #155724; }
@@ -262,15 +263,6 @@
                     <button type="button" id="recMas">+</button>
                 </div>
             </div>
-            <div class="form-group full">
-                <label>¿De qué venta es? <small>(si se sabe)</small></label>
-                <div class="dev-chips" id="recChipsVenta"></div>
-            </div>
-            <div class="form-group full">
-                <label for="recVenta">N° de la venta <small>(si aparece en la guía, etiqueta o caja)</small></label>
-                <input type="text" id="recVenta" autocomplete="off" placeholder="Número completo, ej: 34400">
-                <div class="dev-ayuda" id="recAyudaVenta">Si no aparece, déjalo vacío y guarda igual. Ayuda mucho anotar en la nota qué productos llegaron y cuántos.</div>
-            </div>
             <div class="form-group">
                 <label for="recEtiqueta">N° de etiqueta <small>(opcional)</small></label>
                 <input type="text" id="recEtiqueta" autocomplete="off" placeholder="Número completo de la etiqueta">
@@ -292,6 +284,22 @@
             <div class="form-group">
                 <label for="recRecibidoPor" class="req">Recibido por</label>
                 <input type="text" id="recRecibidoPor" autocomplete="off" placeholder="Tu nombre (queda guardado)">
+            </div>
+            <div class="form-group full dev-extra">
+                <b>🔎 Más info, si la consigues <small>(todo opcional)</small></b>
+                <div class="dev-ayuda">Ayuda a saber de quién es el pedido. Si no aparece nada, guarda igual.</div>
+            </div>
+            <div class="form-group full">
+                <label>¿De qué venta es?</label>
+                <div class="dev-chips" id="recChipsVenta"></div>
+            </div>
+            <div class="form-group">
+                <label for="recVenta">N° de la venta</label>
+                <input type="text" id="recVenta" autocomplete="off" placeholder="Número completo, ej: 34400">
+            </div>
+            <div class="form-group">
+                <label for="recEnvia">Quién lo envía</label>
+                <input type="text" id="recEnvia" autocomplete="off" placeholder="Nombre que aparece en la guía">
             </div>
             <div class="form-group full">
                 <button type="button" id="botonRec" class="btn btn-dev">📥 Guardar recepción</button>
@@ -1118,7 +1126,7 @@ function resetForm() {
                     transportista: st.rec.transportista || '',
                     etiquetas: $('recEtiqueta').value,
                     estado: st.rec.estado,
-                    nota: notaConVenta(st.rec.venta, $('recVenta').value, $('recNota').value),
+                    nota: notaConInfo(st.rec.venta, $('recVenta').value, $('recEnvia').value, $('recEtiqueta').value, $('recNota').value),
                     recibidoPor
                 },
                 fotos: fotosRec.soltar(),
@@ -1131,16 +1139,22 @@ function resetForm() {
             procesarColaRec();
         }
 
-        // Lo que se sepa de la venta va primero: "Venta: Nota de venta 34400 · 4 unidades fc11606".
-        function notaConVenta(canal, numero, nota) {
-            const n = numero.trim(), venta = canal || n ? `Venta: ${[canal, n || '(sin número)'].filter(Boolean).join(' ')}` : '';
-            return [venta, nota.trim()].filter(Boolean).join(' · ');
+        // Lo que se sepa va primero: "Venta: Nota de venta 34400 · Envía: Ana Soto · Etiqueta: 990062001 · nota".
+        // La etiqueta va completa solo si es más larga que los dígitos que guarda su columna.
+        function notaConInfo(canal, numero, envia, etiqueta, nota) {
+            const limpio = v => v.replace(/[·\n]+/g, ' ').trim(), n = limpio(numero), e = limpio(etiqueta);
+            return [
+                canal || n ? `Venta: ${[canal, n || '(sin número)'].filter(Boolean).join(' ')}` : '',
+                limpio(envia) ? `Envía: ${limpio(envia)}` : '',
+                e.replace(/[^0-9A-Za-z]/g, '').length > DIGITOS_ETIQUETA ? `Etiqueta: ${e}` : '',
+                nota.trim()
+            ].filter(Boolean).join(' · ');
         }
 
         // Lee la venta que anotó bodega para sugerirla al asociar. También entiende "NV34400" y "A12240".
         function ventaDeNota(nota) {
             const t = String(nota || ''), linea = (t.match(/^Venta: ([^·]*)/) || [])[1];
-            const r = { canal: '', documento: '', vendedor: '' };
+            const r = { canal: '', documento: '', vendedor: '', cliente: (t.match(/(?:^| · )Envía: ([^·]*)/) || ['', ''])[1].trim() };
             if (linea) {
                 const canal = CANALES.slice().sort((a, b) => b.length - a.length).find(c => linea.startsWith(c + ' '));
                 r.canal = canal && canal !== 'Otro' ? canal : '';
@@ -1181,7 +1195,7 @@ function resetForm() {
         function reiniciarRecepcion() {
             st.rec.id = nuevoId();
             st.rec.transportista = st.rec.estado = st.rec.venta = null;
-            $('recVenta').value = '';
+            $('recVenta').value = $('recEnvia').value = '';
             $('recBultos').value = 1;
             $('recEtiqueta').value = '';
             $('recNota').value = '';
@@ -1249,7 +1263,7 @@ function resetForm() {
             if (x.gestion === 'POR ASOCIAR') {
                 lineas = `<div class="l2">${escapar(x.fecha)} · ${escapar(x.bultos || '?')} bulto(s)${x.transportista ? ' · ' + escapar(x.transportista) : ''}${x.etiqueta ? ' · Etiq. ' + escapar(x.etiqueta) : ''}</div>
                     <div class="l2">${escapar(x.estado)} · Recibió: ${escapar(x.recibidoPor || '—')} · ${x.cantFotos} 📷</div>
-                    ${x.notaBodega ? `<div class="l2">📝 ${escapar(x.notaBodega).slice(0, 120)}</div>` : ''}`;
+                    ${x.notaBodega ? `<div class="l2">📝 ${escapar(x.notaBodega).slice(0, 200)}</div>` : ''}`;
             } else {
                 let estadoTxt;
                 if (x.gestion === 'POR DEFINIR') estadoTxt = 'falta definir resolución';
@@ -1358,7 +1372,7 @@ function resetForm() {
             const bp = $('fichaBodega').querySelector('[data-guardar-pdf]');
             if (bp) bp.onclick = () => guardarPdf(x.id, bp);
             $('devDocumento').value = x.documento || sug.documento || '';
-            $('devCliente').value = x.cliente || '';
+            $('devCliente').value = x.cliente || sug.cliente || '';
             $('devProducto').value = x.producto || '';
             $('devCantidad').value = x.cantidad || 1;
             $('devNota').value = x.descripcion || '';
