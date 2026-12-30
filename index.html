@@ -1341,12 +1341,13 @@ function resetForm() {
         }
 
         // Enlace del correo (#asociar=DEV-...): abre esa devolución apenas carga la bandeja.
-        let enlazada = '';
+        // Desde un caso, el enlace trae además la venta y el producto que ya se escribieron.
+        let enlazada = '', delCaso = null;
         function abrirEnlazada() {
             if (!enlazada) return;
             const id = enlazada;
             enlazada = '';
-            if (st.pendientes.some(p => p.id === id)) abrirPanel(id);
+            if (st.pendientes.some(p => p.id === id)) abrirPanel(id, delCaso);
             else toast(`${id} ya está cerrada o no existe`, true);
         }
 
@@ -1378,21 +1379,22 @@ function resetForm() {
                 <a class="btn dev-btn-sec dev-caso" href="${enlaceCaso(x.id)}" target="_blank" rel="noopener">🧾 Crear o abrir caso</a>`;
         }
 
-        function abrirPanel(id) {
+        function abrirPanel(id, caso) {
             const x = st.pendientes.find(p => p.id === id);
             if (!x) return;
             const a = st.aso;
             a.item = x;
             // Sin asociar todavía: parte con lo que anotó bodega. Se puede cambiar antes de guardar.
-            const sug = x.canal || x.documento ? {} : ventaDeNota(x.notaBodega);
+            const dato = k => ((caso && caso.get(k)) || '').trim();
+            const sug = x.canal || x.documento ? {} : dato('canal') ? { canal: dato('canal'), documento: dato('doc'), vendedor: dato('vend') } : ventaDeNota(x.notaBodega);
             a.canal = x.canal || sug.canal || null;
             a.vendedor = x.vendedor || sug.vendedor || null;
             a.motivo = x.motivo || null;
             a.destino = x.destino || null;
             a.resoluciones = listaDeResoluciones(x.resoluciones || x.resolucion);
             if (!a.resoluciones.length) a.resoluciones = ['POR DEFINIR'];
-            a.vendedores = x.vendedor && !VENDEDORES.includes(x.vendedor) ? VENDEDORES.slice(0, -1).concat([x.vendedor, 'Otro']) : VENDEDORES.slice();
-            a.canales = x.canal && !CANALES.includes(x.canal) ? CANALES.slice(0, -1).concat([x.canal, 'Otro']) : CANALES.slice();
+            a.vendedores = a.vendedor && !VENDEDORES.includes(a.vendedor) ? VENDEDORES.slice(0, -1).concat([a.vendedor, 'Otro']) : VENDEDORES.slice();
+            a.canales = a.canal && !CANALES.includes(a.canal) ? CANALES.slice(0, -1).concat([a.canal, 'Otro']) : CANALES.slice();
             $('fichaBodega').innerHTML = fichaBodega(x);
             const bc = $('fichaBodega').querySelector('[data-copiar-codigo]');
             if (bc) bc.onclick = async () => toast(await copiar(x.codigo) ? `📋 ${x.codigo} copiado` : 'No se pudo copiar', false);
@@ -1402,7 +1404,7 @@ function resetForm() {
             if (bp) bp.onclick = () => guardarPdf(x.id, bp);
             $('devDocumento').value = x.documento || sug.documento || '';
             $('devCliente').value = x.cliente || sug.cliente || '';
-            $('devProducto').value = x.producto || '';
+            $('devProducto').value = x.producto || dato('prod');
             $('devCantidad').value = x.cantidad || 1;
             $('devNota').value = x.descripcion || '';
             $('devResultadoRevision').value = x.resultadoRevision || '';
@@ -1417,7 +1419,7 @@ function resetForm() {
             $('tituloPagina').textContent = x.gestion === 'POR ASOCIAR' ? 'Asociar devolución' : 'Revisar devolución';
             window.scrollTo({ top: 0 });
             if ($('devDocumento').value) revisarDocumento();
-            if (sug.documento) toast('Sugerido desde la nota de bodega. Revísalo antes de guardar.');
+            if (sug.documento) toast(dato('canal') ? 'Datos traídos del caso. Revísalos antes de guardar.' : 'Sugerido desde la nota de bodega. Revísalo antes de guardar.');
         }
 
         function cerrarPanel() {
@@ -1753,8 +1755,8 @@ function resetForm() {
         function modoDelEnlace() {
             const h = location.hash;
             if (h === '#recepcion' || h === '#registrar-recepcion') return 'recepcion';
-            const m = h.match(/^#asociar=(DEV-[\w-]+)$/i);
-            if (m) enlazada = m[1];
+            const m = h.match(/^#asociar=(DEV-[\w-]+)(?:&(.*))?$/i);
+            if (m) { enlazada = m[1]; delCaso = new URLSearchParams(m[2] || ''); }
             if (h === '#devolucion' || m) return soloBodega ? 'recepcion' : 'devolucion';
             return 'pedido';
         }
